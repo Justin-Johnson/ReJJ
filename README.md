@@ -5,6 +5,10 @@ Reaper JSFX Plugins
 `ReEQ2/ReEQ2.jsfx` — a 16-band parametric equalizer with decramped filters up to 30 kHz, per-band dynamic
 EQ with sidechain inputs, and a built-in analyser.
 
+ReEQ² 2.4 adds a help card: the ? button at the top right lists the mouse gestures and keys, with the Mac and
+Windows modifiers in each row. The help and credits cards have a soft light from the top, which themes can set
+(`card_glow`), and the band panel sits a little lower to give the graph more height.
+
 ReEQ² 2.3 adds slopes for bells (12 to 48 dB/oct; the steeper ones are flat-topped) and shelves (6 to
 36 dB/oct), picked from the slope chips or a node's menu. Dynamic bands stay at 12 dB/oct. Low Cut and High
 Cut gain resonance: drag a cut's node up or down, or set its Q. The older resonant cuts are kept as legacy
