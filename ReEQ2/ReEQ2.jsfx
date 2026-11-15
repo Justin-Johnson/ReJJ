@@ -301,6 +301,8 @@ FONT_EMPH = 7;
 FONT_DISPLAY = 8; FONT_DISPLAY_B = 9;
 FONT_NODE = 10; FONT_SUP = 11;
 FONT_LOGO = 12; FONT_LOGO_B = 13; FONT_LOGO_SUP = 14;
+// JSFX has font slots 0 to 16 only: a higher slot draws in the tiny default font. Slot 2 is free.
+FONT_HELP_ICON = 15;
 
 // Palette tokens: every colour the UI draws, by role. Ids into Pal, 4 words each: r, g, b (0..255)
 // and alpha (0..1); pal_defaults() sets them
@@ -330,7 +332,9 @@ T_AN_HEAT_HIGH = 65; T_AN_HEAT_2 = 66; T_AN_PRE_EQ = 67; T_AN_PRE_EQ_2 = 68; T_A
 T_AN_LISTEN = 70;
 // Wordmark
 T_WORDMARK_RE = 71; T_WORDMARK_EQ = 72;
-PAL_N = 73;
+// Cards (help, credits)
+T_CARD_GLOW = 73;
+PAL_N = 74;
 
 // The editor's gmem layout (see theme_live): words 0-3 the header, 4 the default UI size, tokens from 8
 GM_MAGIC = 20261031; GM_UI_SIZE = 4; GM_TOKENS = 8;
@@ -338,6 +342,10 @@ GM_MAGIC = 20261031; GM_UI_SIZE = 4; GM_TOKENS = 8;
 // The smallest window, in points, that holds the full layout and every popover. The UI size is never
 // zoomed past it, so a small window can't push the UI into compact mode or hide the size control.
 UI_W_FULL = 620; UI_H_FULL = 420;
+// The help card's size in points at full scale (it shrinks to fit a smaller window)
+HELP_W = 640; HELP_H = 372;
+// The help icon's ? is nudged by these (pt) so its ink, not its text box, sits in the circle's centre
+HELP_GLYPH_DX = 0.2; HELP_GLYPH_DY = 0.75;
 
 // The default UI size, in %, until the Theme Editor saves one
 UI_SIZE_INITIAL = 125;
@@ -498,6 +506,7 @@ function pal_defaults() (
   // Wordmark
   pal_def(T_WORDMARK_RE, "wordmark_re", 0xE8EEF0, 1);        // 'Re'
   pal_def(T_WORDMARK_EQ, "wordmark_eq", 0xE3A84B, 1);        // 'EQ' and the 2
+  pal_def(T_CARD_GLOW, "card_glow", 0xFFFFFF, 0.07);         // light from the top of the help and credits cards
 );
 
 /*
@@ -2773,6 +2782,11 @@ function ui_icon(kind, cx, cy) local(s, w, k, a, ex, ey, x1, y1) (
     // Close: a cross
     ui_thick_line(cx - 4 * s, cy - 4 * s, cx + 4 * s, cy + 4 * s, w);
     ui_thick_line(cx - 4 * s, cy + 4 * s, cx + 4 * s, cy - 4 * s, w);
+  ) : kind == 11 ? (
+    // Help: a question mark in a circle, the mark centred by its ink
+    ui_thick_arc(cx, cy, 5.6 * s, 0, 2 * $pi, w);
+    gfx_setfont(FONT_HELP_ICON);
+    ui_text_at(cx + HELP_GLYPH_DX * s, cy + HELP_GLYPH_DY * s, "?");
   );
 );
 
@@ -2984,10 +2998,10 @@ ui_rpress = (mouse_cap & 2) && !(ui_prev_cap & 2);
 
 // When the scale changes, a press would be tested against last frame's geometry: ignore it (and a held
 // one until release, since dials and number buttons take a held press), and close the popovers anchored
-// to controls (the top popovers follow their buttons; the credits are centred)
+// to controls (the top popovers follow their buttons; the credits and help are centred)
 ui_scale_changed ? (
   ui_press = ui_rpress = 0;
-  ui_popup != 4 && ui_popup != 5 && ui_popup != 8 ? ui_popup = 0;
+  ui_popup != 4 && ui_popup != 5 && ui_popup != 8 && ui_popup != 10 ? ui_popup = 0;
   mouse_cap & 1 ? ui_block = 1;
 );
 
@@ -3014,7 +3028,7 @@ HEADER_H = very_compact_height ? 0 : compact_height ? floor(ui_pt(24)) : floor(u
 TOP_MARGIN = HEADER_H == 0 ? floor(ui_pt(10)) : HEADER_H + floor(compact_width || compact_height ? ui_pt(10) : ui_pt(16));
 // The bottom toolbar is 40pt, and the node panel sits about 176pt above it
 BOTTOM_MARGIN = 40 * UI_SCALE;
-RAISED_BOTTOM = 176 * UI_SCALE;
+RAISED_BOTTOM = 166 * UI_SCALE;
 
 compact_width || compact_height ? BOTTOM_MARGIN = 0;
 
@@ -3025,7 +3039,7 @@ ui_dyn_panel = selected_node >= 0 && Band_Dyn_On[selected_node] && band_dyn_ok(s
 panel_w = floor(ui_dyn_panel ? max(ui_pt(560), min(ui_pt(700), gfx_w - ui_pt(8))) : ui_pt(560));
 panel_h = floor(ui_pt(146));
 panel_x = floor(gfx_w / 2 - panel_w / 2);
-panel_y = floor(gfx_h - BOTTOM_MARGIN - ui_pt(44) - panel_h);
+panel_y = floor(gfx_h - BOTTOM_MARGIN - ui_pt(34) - panel_h);
 
 ShowPanel = PanelEnabled && !compact_width && !compact_height;
 
@@ -5302,12 +5316,12 @@ function ui_draw_header() local(s, x, i) (
 );
 
 /*
- * Top right: analyzer menu and the settings menu
+ * Top right: analyzer menu, the settings menu and help
  */
-function ui_draw_top() local(s, h, y, gw, gx, aw, ax, lab) (
+function ui_draw_top() local(s, h, y, gw, gx, aw, ax, lab, hx) (
   s = ui_pt(1);
   h = ui_pt(22); y = ui_pt(6);
-  gw = ui_pt(24); gx = gfx_w - ui_pt(12) - gw;
+  gw = ui_pt(24); hx = gfx_w - ui_pt(12) - gw; gx = hx - ui_pt(6) - gw;
   lab = Display_Mode == 2 ? "Analyzer · Off" : Show_PreEQ ? "Analyzer · Pre + Post" : "Analyzer · Post";
   gfx_setfont(FONT_BODY);
   aw = ui_text_w(lab) + ui_pt(16);
@@ -5316,6 +5330,7 @@ function ui_draw_top() local(s, h, y, gw, gx, aw, ax, lab) (
 
   ui_button(ax, y, aw, h, lab, ui_popup == 4 ? 1 : 0) ? (ui_popup = 4; ui_pop_skip = 1; ui_block = 1; ui_pop_x = ax; ui_pop_y = y; ui_pop_w = aw);
   ui_icon_button(gx, y, gw, h, 5, ui_popup == 5 ? 1 : 0) ? (ui_popup = 5; ui_pop_skip = 1; ui_block = 1; ui_pop_x = gx; ui_pop_y = y; ui_pop_w = gw);
+  ui_icon_button(hx, y, gw, h, 11, ui_popup == 10 ? 1 : 0) ? (ui_popup = 10; ui_pop_skip = 1; ui_block = 1);
   gfx_setfont(FONT_BASE);
 );
 
@@ -5976,6 +5991,126 @@ function ui_spaced_c(cx, y, h, str) local(s, i, w, x) (
 );
 
 /*
+ * Light from the top of a rounded card (the help and the credits), fading to nothing two thirds of the
+ * way down: row by row through the top corners, then one gradient for the rest
+ */
+function ui_card_glow(x, y, w, h, r) local(cr, cg, cb, a0, gh, i, d, in, a) (
+  ui_cola(T_CARD_GLOW, 1); cr = gfx_r; cg = gfx_g; cb = gfx_b; a0 = gfx_a;
+  gh = floor(h * 0.66);
+  a0 > 0 ? (
+    i = 1;
+    while (i < r) (
+      d = r - i;
+      in = r - sqrt(max(0, r * r - d * d));
+      gfx_a = a0 * (1 - i / gh);
+      gfx_line(floor(x + in + 1), floor(y + i), floor(x + w - in - 2), floor(y + i), 0);
+      i += 1;
+    );
+    a = a0 * (1 - i / gh);
+    gfx_gradrect(floor(x + 1), floor(y + i), floor(w - 2), gh - i, cr, cg, cb, a, 0, 0, 0, 0, 0, 0, 0, -a / (gh - i));
+  );
+  gfx_a = 1;
+);
+
+/*
+ * Help (ui_popup 10), from the ? at the top right or the ? key: the mouse and key bindings on a card in
+ * the middle of the window, built like the credits. OK, a press outside it or Escape closes it. Drawn at
+ * Help_K of the UI scale, below 1 when the window is smaller than the card. It sizes the shared text
+ * fonts to that scale while it draws, and puts them back after (it draws last).
+ * Cmd/Ctrl is mouse_cap 4 (Cmd on macOS, Ctrl on Windows) and Opt/Alt is 16, so every row holds for both.
+ */
+function ui_help_head(x, y, s, lab) local(i) (
+  gfx_setfont(FONT_CAP); ui_col(T_TEXT_DIM);
+  i = 0;
+  loop(strlen(lab),
+    strcpy_substr(#ui_ch, lab, i, 1);
+    ui_text_l(x, y, 13 * s, #ui_ch);
+    x += ui_text_w(#ui_ch) + 1.4 * s;
+    i += 1;
+  );
+);
+
+function ui_help_row(x, y, s, g, a) (
+  gfx_setfont(FONT_BODY); ui_col(T_TEXT);
+  ui_text_l(x, y, 17 * s, g);
+  ui_col(T_TEXT_SECONDARY);
+  ui_text_l(x + 150 * s, y, 17 * s, a);
+);
+
+function ui_draw_help()
+  local(s, pr, rpr, inside, cw, ch, cx, cy, mid, okw, okh, okx, oky, hov, x1, x2, y, rh)
+(
+  s = ui_pt(Help_K);
+  pr = ui_press && !ui_pop_skip; rpr = ui_rpress && !ui_pop_skip; ui_pop_skip = 0;
+  Help_K < 1 ? (
+    ui_font(FONT_CAP, 10 * Help_K, 0); ui_font(FONT_BODY, 12 * Help_K, 0);
+    ui_font(FONT_BODY_B, 12 * Help_K, 'b'); ui_font(FONT_EMPH, 13 * Help_K, 'b');
+  );
+
+  ui_cola(T_SCRIM, 1);
+  gfx_rect(0, 0, gfx_w, gfx_h);
+
+  cw = floor(HELP_W * s); ch = floor(HELP_H * s);
+  cx = floor(gfx_w * 0.5 - cw * 0.5); cy = floor(max(4 * s, gfx_h * 0.5 - ch * 0.5));
+  mid = cx + cw * 0.5;
+  inside = ui_in(cx, cy, cw, ch);
+  ui_box(cx, cy, cw, ch, 12 * s, T_POPOVER, 0.97, T_BORDER);
+  ui_card_glow(cx, cy, cw, ch, 12 * s);
+
+  gfx_setfont(FONT_EMPH); ui_col(T_TEXT);
+  ui_text_c(cx, cy + 18 * s, cw, 20 * s, "Mouse and keys");
+  gfx_setfont(FONT_BODY); ui_col(T_TEXT_DIM);
+  ui_text_c(cx, cy + 40 * s, cw, 16 * s, "Cmd/Ctrl: Cmd on Mac, Ctrl on Windows  ·  Opt/Alt: Option on Mac, Alt on Windows");
+  ui_col(T_BORDER_SUBTLE); gfx_line(cx + 24 * s, cy + 66 * s, cx + cw - 24 * s, cy + 66 * s, 0);
+
+  rh = 17 * s;
+  x1 = cx + 28 * s; x2 = cx + 350 * s;
+
+  y = cy + 80 * s;
+  ui_help_head(x1, y, s, "ON THE GRAPH"); y += 20 * s;
+  ui_help_row(x1, y, s, "Double-click", "Add a band"); y += rh;
+  ui_help_row(x1, y, s, "Double-click a node", "Bypass or enable it"); y += rh;
+  ui_help_row(x1, y, s, "Opt/Alt + double-click", "Delete the band"); y += rh;
+  ui_help_row(x1, y, s, "Drag a node", "Frequency and gain"); y += rh;
+  ui_help_row(x1, y, s, "Cmd/Ctrl + drag", "Q, gain held"); y += rh;
+  ui_help_row(x1, y, s, "Opt/Alt + drag", "Fine adjustment"); y += rh;
+  ui_help_row(x1, y, s, "Cmd/Ctrl + click", "Add to or take from selection"); y += rh;
+  ui_help_row(x1, y, s, "Drag empty space", "Select nodes in a box"); y += rh;
+  ui_help_row(x1, y, s, "Right-click a node", "Band actions"); y += rh;
+  ui_help_row(x1, y, s, "Wheel", "Q of the nearest node"); y += rh;
+  ui_help_row(x1, y, s, "Cmd/Ctrl + wheel", "Slope"); y += rh;
+  ui_help_row(x1, y, s, "Hold Shift", "Listen"); y += rh;
+  ui_help_row(x1, y, s, "Shift + wheel", "Listen width");
+
+  y = cy + 80 * s;
+  ui_help_head(x2, y, s, "ON DIALS AND VALUES"); y += 20 * s;
+  ui_help_row(x2, y, s, "Drag", "Change the value"); y += rh;
+  ui_help_row(x2, y, s, "Opt/Alt + drag", "Fine adjustment"); y += rh;
+  ui_help_row(x2, y, s, "Double-click", "Reset to default"); y += rh;
+  ui_help_row(x2, y, s, "Opt/Alt + double-click", "Open the stepper"); y += rh;
+  y += 14 * s;
+  ui_help_head(x2, y, s, "KEYS"); y += 20 * s;
+  // REAPER keeps keys from a plug-in unless this option is on (no want_all_kb, which would take space too)
+  gfx_setfont(FONT_BODY); ui_col(T_TEXT_DIM);
+  ui_text_l(x2, y, 17 * s, "With REAPER's \"Send all keyboard input to plug-in\" on"); y += rh;
+  ui_help_row(x2, y, s, "Esc", "Close a popup or this card"); y += rh;
+  ui_help_row(x2, y, s, "?", "Open this card");
+
+  // OK, at the foot
+  okw = 76 * s; okh = 26 * s; okx = floor(mid - okw * 0.5); oky = floor(cy + ch - 16 * s - okh);
+  hov = ui_in(okx, oky, okw, okh);
+  ui_button_draw(okx, oky, okw, okh, "OK", 1, hov);
+
+  (pr && (hov || !inside)) || (rpr && !inside) ? ui_popup = 0;
+  pr || rpr ? ui_block = 1;
+  Help_K < 1 ? (
+    ui_font(FONT_CAP, 10, 0); ui_font(FONT_BODY, 12, 0);
+    ui_font(FONT_BODY_B, 12, 'b'); ui_font(FONT_EMPH, 13, 'b');
+  );
+  gfx_setfont(FONT_BASE);
+);
+
+/*
  * The credits, opened from the wordmark: a rounded card in the middle of the window over a dimmed
  * view. OK, a press outside it or Escape closes it.
  */
@@ -5994,6 +6129,7 @@ function ui_draw_credits()
   mid = cx + cw * 0.5;
   inside = ui_in(cx, cy, cw, ch);
   ui_box(cx, cy, cw, ch, 12 * s, T_POPOVER, 0.97, T_BORDER);
+  ui_card_glow(cx, cy, cw, ch, 12 * s);
 
   // Behind the wordmark: soft spectrum columns in the band colours, breathing, fading out towards the
   // sides, and kept above the descriptor. Each column fades in from its top, then thins towards its foot.
@@ -6694,6 +6830,9 @@ ui_font(FONT_SUP, 9, 'b');
 ui_font(FONT_LOGO, 30, 0);
 ui_font(FONT_LOGO_B, 30, 'b');
 ui_font(FONT_LOGO_SUP, 17, 'b');
+ui_font(FONT_HELP_ICON, 9, 'b');
+// The help card's scale: below 1 when the window is smaller than the card
+Help_K = min(1, min((actual_width - 8) / HELP_W, (actual_height - 8) / HELP_H));
 gfx_setfont(FONT_BASE);
 
 // Update any changed filters
@@ -7372,6 +7511,9 @@ ui_popup == 3 && (compact_width || compact_height || Band_Enabled[ui_card_band] 
 (ui_popup == 4 || ui_popup == 5) && (compact_height || compact_width || ui_key == 27) ? ui_popup = 0;
 ui_popup == 6 && (compact_width || compact_height || ui_key == 27) ? ui_popup = 0;
 ui_popup == 8 && (UI_EMBED || ui_key == 27) ? ui_popup = 0;
+ui_popup == 10 && (UI_EMBED || compact_width || compact_height || ui_key == 27) ? ui_popup = 0;
+// The ? key opens help where its button shows, with nothing else open
+ui_popup == 0 && ui_key == '?' && !UI_EMBED && !compact_width && !compact_height ? (ui_popup = 10; ui_pop_skip = 1);
 // The value stepper, when its control goes away or turns inert
 ui_popup == 9 && (ui_key == 27 || !sv_live(ui_sv_id, ui_sv_b)) ? ui_popup = 0;
 
@@ -7410,6 +7552,7 @@ ui_fade > 0 ? (
   ui_popup == 5 ? ui_draw_settings_pop();
   ui_popup == 6 ? ui_draw_range_pop();
   ui_popup == 8 ? ui_draw_credits();
+  ui_popup == 10 ? ui_draw_help();
   ui_popup == 9 ? ui_draw_stepper();
 );
 
