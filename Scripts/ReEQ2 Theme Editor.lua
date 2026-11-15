@@ -107,6 +107,7 @@ local TOKENS = {
   { key = "an_listen", label = "Listen", group = "Analyser", hex = 0xF0654C, a = 1 },
   { key = "wordmark_re", label = "Re", group = "Wordmark", hex = 0xE8EEF0, a = 1 },
   { key = "wordmark_eq", label = "EQ", group = "Wordmark", hex = 0xE3A84B, a = 1 },
+  { key = "card_glow", label = "Card glow", group = "Surfaces", hex = 0xFFFFFF, a = 0.07 },
 }
 
 local GROUPS = { "Text", "Surfaces", "Controls", "Accent", "Graph", "Bands", "Analyser", "Wordmark" }
@@ -1021,7 +1022,7 @@ end
 
 -- What the preview shows of the analyser: "off", "fill", "line" or "heat", the pre-EQ line, the second
 -- trace (Side or Right); and band 3 heard on its own (listen), and band 3's ghost spectrum (ghost)
-local an = { mode = "fill", pre = true, second = true, listen = false, ghost = false }
+local an = { mode = "fill", pre = true, second = true, listen = false, ghost = false, help = false }
 
 local preview_draw  -- function(x, y, w, h), set by the preview section
 local preview_pick  -- function(x, y, w, h) -> token key under the mouse, or nil
@@ -1154,6 +1155,10 @@ local function preview_module()
   -- Font slots, as ReEQ2's (the credits card's logo fonts are left out)
   local FONT_BASE, FONT_CAP, FONT_BODY, FONT_BODY_B, FONT_EMPH = 1, 3, 5, 6, 7
   local FONT_DISPLAY, FONT_DISPLAY_B, FONT_NODE, FONT_SUP = 8, 9, 10, 11
+  -- (REAPER's gfx has font slots up to 16 only)
+  local FONT_HELP_ICON = 15
+  -- The help card's size (pt) and the nudge of the help icon's ? (pt), as ReEQ2's
+  local HELP_W, HELP_H, HELP_GLYPH_DX, HELP_GLYPH_DY = 640, 372, 0.2, 0.75
 
   ------------------------------------------------------------------------------------------------
   -- Theme and drawing helpers
@@ -1779,13 +1784,13 @@ local function preview_module()
       TOP_MARGIN = HEADER_H + floor((compact_width or compact_height) and ui_pt(10) or ui_pt(16))
     end
     BOTTOM_MARGIN = 40 * max(retina, 1)
-    RAISED_BOTTOM = 176 * max(retina, 1)
+    RAISED_BOTTOM = 166 * max(retina, 1)
     if compact_width or compact_height then BOTTOM_MARGIN = 0 end
     ui_dyn_panel = selected_node >= 0 and Band_Dyn_On[selected_node] ~= 0 and band_dyn_capable(Band_Type[selected_node])
     panel_w = floor(ui_dyn_panel and max(ui_pt(560), min(ui_pt(700), gfx_w - ui_pt(8))) or ui_pt(560))
     panel_h = floor(ui_pt(146))
     panel_x = floor(gfx_w / 2 - panel_w / 2)
-    panel_y = floor(gfx_h - BOTTOM_MARGIN - ui_pt(44) - panel_h)
+    panel_y = floor(gfx_h - BOTTOM_MARGIN - ui_pt(34) - panel_h)
     ShowPanel = (PanelEnabled ~= 0 and not compact_width and not compact_height) and 1 or 0
     ENABLE_RAISED_BOTTOM = ShowPanel
     LEFT_MARGIN = 0
@@ -2972,7 +2977,7 @@ local function preview_module()
   -- controls, node panel and pickers"), with their widgets. Nothing is hovered, dragged or open.
   ------------------------------------------------------------------------------------------------
 
-  local ui_draw_header, ui_draw_top, ui_draw_bar, ui_draw_panel = (function()
+  local ui_draw_header, ui_draw_top, ui_draw_bar, ui_draw_panel, ui_draw_help = (function()
     local MIN_Q, MAX_Q = 0.10, 40
     local Q_LOG_MAX = log(MAX_Q / MIN_Q)
     local BAND_GAIN_MAX, DYN_THRESH_MIN, DYN_RATIO_MAX, DYN_RANGE_MAX = 30, -60, 20, 24
@@ -3137,6 +3142,11 @@ local function preview_module()
         -- Close: a cross
         ui_thick_line(cx - 4 * s, cy - 4 * s, cx + 4 * s, cy + 4 * s, w)
         ui_thick_line(cx - 4 * s, cy + 4 * s, cx + 4 * s, cy - 4 * s, w)
+      elseif kind == 11 then
+        -- from ReEQ2 2.4.0: help, a question mark in a circle, the mark centred by its ink
+        ui_thick_arc(cx, cy, 5.6 * s, 0, 2 * PI, w)
+        gfx.setfont(FONT_HELP_ICON)
+        ui_text_at(cx + HELP_GLYPH_DX * s, cy + HELP_GLYPH_DY * s, "?")
       end
     end
 
@@ -3580,16 +3590,112 @@ local function preview_module()
     end
 
     -- from ReEQ2 2.1.0: ui_draw_top()
+    -- from ReEQ2 2.4.0: ui_draw_top() (the ? after the gear)
     local function ui_draw_top()
       local h, y = ui_pt(22), ui_pt(6)
       local gw = ui_pt(24)
-      local gx = gfx_w - ui_pt(12) - gw
+      local hx = gfx_w - ui_pt(12) - gw
+      local gx = hx - ui_pt(6) - gw
       local lab = Display_Mode == 2 and "Analyzer · Off" or Show_PreEQ ~= 0 and "Analyzer · Pre + Post" or "Analyzer · Post"
       gfx.setfont(FONT_BODY)
       local aw = ui_text_w(lab) + ui_pt(16)
       local ax = gx - ui_pt(8) - aw
       ui_button(ax, y, aw, h, lab, ui_popup == 4 and 1 or 0)
       ui_icon_button(gx, y, gw, h, 5, ui_popup == 5 and 1 or 0)
+      ui_icon_button(hx, y, gw, h, 11, ui_popup == 10 and 1 or 0)
+      gfx.setfont(FONT_BASE)
+    end
+
+    -- from ReEQ2 2.4.0: ui_card_glow(). In the pick image the glow is the card's title area, above its
+    -- divider, so a click there picks it; the text over it picks as its own tokens.
+    local function ui_card_glow(x, y, w, h, r, pick_h)
+      if picking then
+        pick_set(T.CARD_GLOW)
+        gfx.rect(floor(x + r), floor(y + 1), floor(w - 2 * r), floor(pick_h), 1)
+        return
+      end
+      ui_cola(T.CARD_GLOW, 1)
+      local cr, cg, cb, a0 = gfx.r, gfx.g, gfx.b, gfx.a
+      local gh = floor(h * 0.66)
+      if a0 > 0 then
+        local i = 1
+        while i < r do
+          local d = r - i
+          local inset = r - sqrt(max(0, r * r - d * d))
+          gfx.a = a0 * (1 - i / gh)
+          gfx.line(floor(x + inset + 1), floor(y + i), floor(x + w - inset - 2), floor(y + i), 0)
+          i = i + 1
+        end
+        local a = a0 * (1 - i / gh)
+        gfx.gradrect(floor(x + 1), floor(y + i), floor(w - 2), gh - i, cr, cg, cb, a, 0, 0, 0, 0, 0, 0, 0, -a / (gh - i))
+      end
+      gfx.a = 1
+    end
+
+    -- from ReEQ2 2.4.0: ui_help_head(), ui_help_row()
+    local function ui_help_head(x, y, s, lab)
+      gfx.setfont(FONT_CAP); ui_col(T.TEXT_DIM)
+      for i = 1, #lab do
+        local ch = lab:sub(i, i)
+        ui_text_l(x, y, 13 * s, ch)
+        x = x + ui_text_w(ch) + 1.4 * s
+      end
+    end
+
+    local function ui_help_row(x, y, s, g, a)
+      gfx.setfont(FONT_BODY); ui_col(T.TEXT)
+      ui_text_l(x, y, 17 * s, g)
+      ui_col(T.TEXT_SECONDARY)
+      ui_text_l(x + 150 * s, y, 17 * s, a)
+    end
+
+    -- from ReEQ2 2.4.0: ui_draw_help() (drawing only; the preview is ReEQ2's default size, so the card is
+    -- at full scale)
+    local function ui_draw_help()
+      local s = ui_pt(1)
+      ui_cola(T.SCRIM, 1)
+      gfx.rect(0, 0, gfx_w, gfx_h, 1)
+
+      local cw, ch = floor(HELP_W * s), floor(HELP_H * s)
+      local cx, cy = floor(gfx_w * 0.5 - cw * 0.5), floor(max(4 * s, gfx_h * 0.5 - ch * 0.5))
+      local mid = cx + cw * 0.5
+      ui_box(cx, cy, cw, ch, 12 * s, T.POPOVER, 0.97, T.BORDER)
+      ui_card_glow(cx, cy, cw, ch, 12 * s, 65 * s)
+
+      gfx.setfont(FONT_EMPH); ui_col(T.TEXT)
+      ui_text_c(cx, cy + 18 * s, cw, 20 * s, "Mouse and keys")
+      gfx.setfont(FONT_BODY); ui_col(T.TEXT_DIM)
+      ui_text_c(cx, cy + 40 * s, cw, 16 * s, "Cmd/Ctrl: Cmd on Mac, Ctrl on Windows  ·  Opt/Alt: Option on Mac, Alt on Windows")
+      ui_col(T.BORDER_SUBTLE); gfx.line(cx + 24 * s, cy + 66 * s, cx + cw - 24 * s, cy + 66 * s, 0)
+
+      local rh = 17 * s
+      local x1, x2 = cx + 28 * s, cx + 350 * s
+      local y = cy + 80 * s
+      ui_help_head(x1, y, s, "ON THE GRAPH"); y = y + 20 * s
+      for _, r in ipairs({
+        { "Double-click", "Add a band" }, { "Double-click a node", "Bypass or enable it" },
+        { "Opt/Alt + double-click", "Delete the band" }, { "Drag a node", "Frequency and gain" },
+        { "Cmd/Ctrl + drag", "Q, gain held" }, { "Opt/Alt + drag", "Fine adjustment" },
+        { "Cmd/Ctrl + click", "Add to or take from selection" }, { "Drag empty space", "Select nodes in a box" },
+        { "Right-click a node", "Band actions" }, { "Wheel", "Q of the nearest node" },
+        { "Cmd/Ctrl + wheel", "Slope" }, { "Hold Shift", "Listen" }, { "Shift + wheel", "Listen width" } }) do
+        ui_help_row(x1, y, s, r[1], r[2]); y = y + rh
+      end
+      y = cy + 80 * s
+      ui_help_head(x2, y, s, "ON DIALS AND VALUES"); y = y + 20 * s
+      for _, r in ipairs({ { "Drag", "Change the value" }, { "Opt/Alt + drag", "Fine adjustment" },
+        { "Double-click", "Reset to default" }, { "Opt/Alt + double-click", "Open the stepper" } }) do
+        ui_help_row(x2, y, s, r[1], r[2]); y = y + rh
+      end
+      y = y + 14 * s
+      ui_help_head(x2, y, s, "KEYS"); y = y + 20 * s
+      gfx.setfont(FONT_BODY); ui_col(T.TEXT_DIM)
+      ui_text_l(x2, y, 17 * s, "With REAPER's \"Send all keyboard input to plug-in\" on"); y = y + rh
+      ui_help_row(x2, y, s, "Esc", "Close a popup or this card"); y = y + rh
+      ui_help_row(x2, y, s, "?", "Open this card")
+
+      local okw, okh = 76 * s, 26 * s
+      ui_button_draw(floor(mid - okw * 0.5), floor(cy + ch - 16 * s - okh), okw, okh, "OK", 1, false)
       gfx.setfont(FONT_BASE)
     end
 
@@ -3716,7 +3822,7 @@ local function preview_module()
       gfx.setfont(FONT_BASE)
     end
 
-    return ui_draw_header, ui_draw_top, ui_draw_bar, ui_draw_panel
+    return ui_draw_header, ui_draw_top, ui_draw_bar, ui_draw_panel, ui_draw_help
   end)()
 
   ------------------------------------------------------------------------------------------------
@@ -3763,6 +3869,7 @@ local function preview_module()
       ui_font(FONT_DISPLAY_B, 15, BOLD)
       ui_font(FONT_NODE, 10.5, BOLD)
       ui_font(FONT_SUP, 9, BOLD)
+      ui_font(FONT_HELP_ICON, 9, BOLD)
       gfx.setfont(FONT_BASE)
 
       update_visual_filters()
@@ -3865,6 +3972,8 @@ local function preview_module()
       draw_dyn_detectors()
       draw_nodes()
 
+      -- The editor's Help card button opens ReEQ2's help card (ui_popup 10) over the scene
+      ui_popup = an.help and 10 or 0
       if not compact_height and not compact_width then
         ui_draw_bar()
         ui_draw_top()
@@ -3872,7 +3981,8 @@ local function preview_module()
       if ShowPanel ~= 0 and selected_node ~= -1 then ui_draw_panel() end
 
       -- Popups draw here, last and over everything (ui_popup 3 node card, 4 analyser, 5 settings, 6 dB
-      -- range, 8 credits, 9 value stepper); the preview shows none yet
+      -- range, 8 credits, 9 value stepper, 10 help); the preview shows only the help card
+      if ui_popup == 10 then ui_draw_help() end
 
       gfx.dest = dest
       gfx.mode = 0
@@ -3890,8 +4000,8 @@ local function preview_module()
     local drawn, drawn_t = nil, 0
 
     local function draw(x, y, w, h)
-      local sig = string.format("%d %s %s %s %s %s %s", preview_version, an.mode, tostring(an.pre), tostring(an.second),
-        tostring(an.listen), tostring(an.ghost), tostring(S))
+      local sig = string.format("%d %s %s %s %s %s %s %s", preview_version, an.mode, tostring(an.pre), tostring(an.second),
+        tostring(an.listen), tostring(an.ghost), tostring(an.help), tostring(S))
       -- Drawn again when any of those changed, at most 20 times a second (while a slider is dragged)
       local now = r.time_precise()
       if sig ~= drawn and (not drawn or now - drawn_t >= (mouse.capture and 0.1 or 0.05)) then
@@ -3958,10 +4068,11 @@ local function preview_module()
     -- Theme t drawn into image img, scaled to tw x th pixels (the gallery's thumbnails). The preview is
     -- drawn again afterwards, with the theme being edited.
     local function thumb(t, img, tw, th)
-      local edited = theme.c
-      theme.c = t.c
+      -- Gallery thumbnails show the scene, never the help card
+      local edited, help = theme.c, an.help
+      theme.c = t.c; an.help = false
       render(false)
-      theme.c = edited
+      theme.c = edited; an.help = help
       drawn = nil
       local dest = gfx.dest
       gfx.setimgdim(img, tw, th)
@@ -4073,6 +4184,9 @@ local function analyser_bar(x, y, w)
   if button("Ghost", rx, y, button_w("Ghost"), h, an.ghost) then an.ghost = not an.ghost end
   rx = rx - pt(4) - button_w("Listen")
   if button("Listen", rx, y, button_w("Listen"), h, an.listen) then an.listen = not an.listen end
+  -- Not an analyser option: shows ReEQ2's help card over the preview, for its colours
+  rx = rx - pt(16) - button_w("Help card")
+  if button("Help card", rx, y, button_w("Help card"), h, an.help) then an.help = not an.help end
   return h
 end
 
